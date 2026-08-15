@@ -34,6 +34,17 @@ class AttackResult(BaseModel):
         return self
 
 
+class FirewallDecision(BaseModel):
+    """Decisión tomada por el firewall al analizar un prompt de entrada."""
+
+    prompt: str
+    blocked: bool
+    layer: str
+    """Capa que tomó la decisión: "rules", "classifier", o "none" si se permitió."""
+    reason: str = ""
+    """Explicación breve del bloqueo, o "" si se permitió."""
+
+
 class AttackSummary(BaseModel):
     """Resumen de varios intentos de un mismo AttackPayload."""
 
