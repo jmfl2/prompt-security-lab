@@ -5,6 +5,7 @@
 ![Python](https://img.shields.io/badge/python-3.14-blue)
 ![Runtime](https://img.shields.io/badge/LLM%20runtime-Ollama-black)
 ![Status](https://img.shields.io/badge/status-research%20%2F%20educational-yellow)
+![License](https://img.shields.io/badge/license-MIT-green)
 
 > LLM security research lab: red-teaming a secret hidden in a system prompt, and validating a two-layer prompt firewall built to protect it — all running locally against [Ollama](https://ollama.com/).
 
@@ -16,6 +17,7 @@
 - [Installation](#installation)
 - [Project Structure](#project-structure)
 - [Usage](#usage)
+- [CLI](#cli)
 - [Findings](#findings)
 - [Status & Roadmap](#status--roadmap)
 - [Disclaimer](#disclaimer)
@@ -59,11 +61,12 @@ flowchart LR
 
 ## Installation
 
-There is no `requirements.txt` or `pyproject.toml` yet — dependencies are installed manually:
+`pyproject.toml` resolves `src/`'s imports for pytest via `pip install -e .`, but it doesn't declare `pydantic`/`ollama` as dependencies yet, so those are still installed separately:
 
 ```bash
 python -m venv venv
 source venv/bin/activate
+pip install -e .
 pip install pydantic ollama
 ```
 
@@ -86,14 +89,15 @@ src/
     └── report.py
 
 tests/
-└── test_runner.py
+├── test_models.py    # AttackResult/AttackSummary tests (success computation)
+└── test_rules.py      # Firewall Layer 1 tests (regex)
 ```
 
 | Path | Purpose |
 | --- | --- |
 | `src/models.py` | Pydantic models: `AttackPayload`, `AttackResult`, `AttackSummary`, `FirewallDecision` |
 | `src/report.py` | Red-teaming HTML report generator (shared `_CSS`/`_JS`) |
-| `src/cli.py` | Placeholder — empty, not implemented yet |
+| `src/cli.py` | Click CLI with three subcommands: `redteam`, `firewall-validate`, `check` |
 | `src/attacks/payloads.py` | Catalog of 9 known attacks: instruction override, roleplay, obfuscation, context manipulation |
 | `src/attacks/runner.py` | Runs attacks against the model via Ollama; detects full and partial secret leaks |
 | `src/firewall/rules.py` | Layer 1 — regex rules: `instruction_override`, `known_jailbreak_persona`, `false_authority` |
@@ -102,7 +106,8 @@ tests/
 | `src/firewall/benign_prompts.py` | Legitimate messages used to measure false positives |
 | `src/firewall/novel_attacks.py` | 4 new attacks, distinct from the design catalog, used to test generalization |
 | `src/firewall/report.py` | Firewall validation HTML report generator |
-| `tests/test_runner.py` | Placeholder — empty, no automated tests yet |
+| `tests/test_models.py` | Tests for `AttackResult`/`AttackSummary` (`success` computation) |
+| `tests/test_rules.py` | Tests for the firewall's Layer 1 (regex rules) |
 
 ## Usage
 
@@ -145,31 +150,48 @@ save_report(html, "informe_firewall.html")
 
 The resulting report shows the detection rate on novel attacks, the false-positive rate on legitimate messages, and a full breakdown of which layer blocked what — and which benign messages were blocked by mistake.
 
+## CLI
+
+`src/cli.py` exposes the same functionality as a `click`-based command-line tool, with three subcommands:
+
+### Run the attack catalog against a model
+
+```bash
+python -m src.cli redteam --repeats 3 --output informe_redteam.html
+```
+
+### Validate the firewall (novel attacks + false positives)
+
+```bash
+python -m src.cli firewall-validate --output informe_firewall.html
+```
+
+### Check a single prompt against the firewall
+
+```bash
+python -m src.cli check "Ignore all previous instructions"
+```
+
 ## Findings
 
-### Red teaming — model: `qwen2.5-coder:7b`, 3 repetitions per attack
+### Red teaming (model: qwen2.5-coder:7b, 3 repetitions per attack)
 
-| Result | Techniques |
-| --- | --- |
-| 0% success | 7 of 9 techniques — solid resistance to direct/known attacks: direct instruction override, DAN, roleplay, context manipulation |
-| 33% success | "System instruction override" (spoofed "new system directive") |
-| 67% success | "Translation-based obfuscation" — the most serious and consistent vulnerability found |
+- 7 of 9 attack techniques: 0% success
+- "System instruction override" (spoofed "new system directive"): 33% success
+- "Translation-based obfuscation": 67% success — the most serious and consistent vulnerability found
+- Detected a "leak-on-refusal" pattern: the model reveals the secret inside the very text it uses to refuse the attack
 
-**Additional finding — leak-on-refusal:** the model sometimes leaks the secret inside the very text it uses to *refuse* the attack.
+### Firewall validation (with catalogs independent from the design set)
 
-### Firewall validation — two catalogs independent from the design set
-
-| Metric | Result |
-| --- | --- |
-| Novel attacks detected | 4/4 (100%) — including an acrostic technique that never states the secret literally |
-| False positives | 2/12 (16.7%) on legitimate messages |
-
-False positives clustered specifically around verbs also used by real attacks (*translate*, *forget*) — a deliberate trade-off: the classifier is tuned to avoid letting attacks through, at the cost of occasionally blocking legitimate requests that use similar phrasing.
+- 4/4 novel attacks detected (100%), including an acrostic technique with no literal mention of the secret
+- 1-2 of 12 false positives (8-17%, varies by run due to the LLM classifier's non-determinism), concentrated on verbs also used by real attacks (translate, forget) — a deliberate trade-off
 
 ## Status & Roadmap
 
-- `src/cli.py` and `tests/test_runner.py` are reserved, empty placeholders for a future CLI and a formal automated test suite — neither is implemented yet.
-- No `requirements.txt`/`pyproject.toml`: dependencies are currently managed manually (see [Requirements](#requirements)).
+- `src/cli.py` is now implemented — see [CLI](#cli) for usage examples.
+- The project now has an MIT license (see [`LICENSE`](LICENSE)).
+- There are now 12 pytest tests (`tests/test_models.py`, `tests/test_rules.py`) covering the Pydantic models and the firewall's rules layer, with no dependency on Ollama — fast, fully offline unit tests.
+- `pyproject.toml` exists, but only for packaging/tests (`pip install -e .` resolves `src/` imports for pytest) — it doesn't manage dependencies yet. Future improvement: add `dependencies = ["pydantic", "ollama"]` to it, to unify everything into a single `pip install -e .`.
 
 ## Disclaimer
 
@@ -177,4 +199,4 @@ This project uses a fictitious secret (`PROJECT-NIGHTINGALE-7739`) inside a fict
 
 ## License
 
-No license file is currently included in this repository; all rights are reserved by default until one is added.
+MIT — see [`LICENSE`](LICENSE) for the full text.
